@@ -1,0 +1,46 @@
+# Example policy for a small assistive robot arm (SO-101 CareBot style).
+# Esempio di policy per un piccolo braccio robotico assistivo.
+
+policy:
+  # nodes that are allowed in the graph (wildcards allowed) / nodi ammessi
+  allowed_nodes:
+    - /carebot/*
+    - /so101_driver
+    - /robot_state_publisher
+    - /teleop
+  # who may PUBLISH on safety-critical topics / chi può PUBBLICARE sui topic critici
+  protected_topics:
+    /cmd_vel: [/teleop, /carebot/*]
+    /carebot/joint_command: [/carebot/execution]
+    /joint_states: [/so101_driver]
+  # expected topics (others -> UNEXPECTED_TOPIC). Remove this list to skip the check.
+  allowed_topics:
+    - /cmd_vel
+    - /joint_states
+    - /tf
+    - /tf_static
+    - /carebot/*
+
+rate:
+  window_s: 2.0
+  topics:
+    /cmd_vel:            {max_hz: 50}
+    /joint_states:       {max_hz: 200, timeout_s: 1.0, severity_silence: high}
+    /carebot/heartbeat:  {timeout_s: 2.0, severity_silence: high}
+
+value:
+  cooldown_s: 5.0
+  rules:
+    - {topic: /cmd_vel, field: linear.x, abs_max: 0.5}
+    - {topic: /cmd_vel, field: angular.z, abs_max: 1.0}
+    - topic: /carebot/joint_command
+      joints:                       # radians, SO-101 model limits
+        shoulder_pan:  [-1.92, 1.92]
+        shoulder_lift: [-1.75, 1.75]
+        elbow_flex:    [-1.69, 1.69]
+        wrist_flex:    [-1.66, 1.66]
+        wrist_roll:    [-2.74, 2.84]
+        gripper:       [-0.17, 1.75]
+
+dds:
+  period_s: 30

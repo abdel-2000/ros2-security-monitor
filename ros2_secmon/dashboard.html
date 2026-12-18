@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROS2 Security Monitor</title>
+<style>
+  :root { --bg:#0f1419; --panel:#171e26; --line:#26303b; --text:#d7dee6; --muted:#8a97a6;
+          --critical:#ff4d5e; --high:#ff8a3d; --medium:#f2c94c; --low:#4fc3f7; --info:#7f8c9a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:baseline; gap:14px; padding:18px 24px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:18px; font-weight:600; letter-spacing:.2px; }
+  .sub { color:var(--muted); font-size:13px; }
+  .live { margin-left:auto; color:var(--muted); font-size:12px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#3ddc84; margin-right:6px; }
+  .cards { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; padding:16px 24px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .card .n { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .card .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .card.critical .n { color:var(--critical) } .card.high .n { color:var(--high) } .card.medium .n { color:var(--medium) }
+  .card.low .n { color:var(--low) } .card.info .n { color:var(--info) }
+  .bar { display:flex; gap:8px; padding:0 24px 10px; align-items:center; color:var(--muted); font-size:13px; }
+  .bar label { display:flex; gap:4px; align-items:center; cursor:pointer; }
+  table { width:calc(100% - 48px); margin:0 24px 24px; border-collapse:collapse; background:var(--panel);
+          border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  td.t { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .sev { font-size:11px; font-weight:700; padding:2px 7px; border-radius:4px; color:#0f1419; text-transform:uppercase; }
+  .sev.critical{background:var(--critical)} .sev.high{background:var(--high)} .sev.medium{background:var(--medium)}
+  .sev.low{background:var(--low)} .sev.info{background:var(--info)}
+  code { color:#c5d1dd; font-size:12.5px; }
+  .empty { color:var(--muted); padding:24px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ROS2 Security Monitor</h1>
+  <span class="sub">multi-agent · live findings / risultati in tempo reale</span>
+  <span class="live"><span class="dot"></span><span id="status">connecting…</span></span>
+</header>
+<div class="cards" id="cards"></div>
+<div class="bar">Show / Mostra:
+  <label><input type="checkbox" class="f" value="critical" checked>critical</label>
+  <label><input type="checkbox" class="f" value="high" checked>high</label>
+  <label><input type="checkbox" class="f" value="medium" checked>medium</label>
+  <label><input type="checkbox" class="f" value="low" checked>low</label>
+  <label><input type="checkbox" class="f" value="info">info</label>
+</div>
+<table>
+  <thead><tr><th>Time</th><th>Severity</th><th>Agent</th><th>Code</th><th>Message</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const SEV = ["critical","high","medium","low","info"];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function fmt(t){ const d = new Date(t*1000); return t > 1e9 ? d.toLocaleTimeString() : t.toFixed(1)+" s"; }
+async function refresh(){
+  try {
+    const r = await fetch("/api/findings"); const d = await r.json();
+    document.getElementById("cards").innerHTML = SEV.map(s =>
+      `<div class="card ${s}"><div class="n">${d.counts[s]||0}</div><div class="l">${s}</div></div>`).join("");
+    const show = new Set([...document.querySelectorAll(".f:checked")].map(x => x.value));
+    const rows = d.findings.filter(f => show.has(f.severity));
+    document.getElementById("rows").innerHTML = rows.length ? rows.map(f =>
+      `<tr><td class="t">${fmt(f.t)}</td><td><span class="sev ${f.severity}">${f.severity}</span></td>
+       <td>${esc(f.agent)}</td><td><code>${esc(f.code)}</code></td><td>${esc(f.message)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">No findings / Nessun allarme</td></tr>`;
+    document.getElementById("status").textContent = "live · " + new Date().toLocaleTimeString();
+  } catch(e) { document.getElementById("status").textContent = "disconnected / disconnesso"; }
+}
+document.querySelectorAll(".f").forEach(x => x.addEventListener("change", refresh));
+refresh(); setInterval(refresh, 1000);
+</script>
+</body>
+</html>
