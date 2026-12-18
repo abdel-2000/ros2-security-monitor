@@ -24,6 +24,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dashboard", nargs="?", const=8088, type=int, default=None, metavar="PORT",
                     help="live web dashboard on http://127.0.0.1:PORT (default 8088)")
     ap.add_argument("--publish-alerts", action="store_true", help="ros2: also publish findings on /secmon/alerts")
+    ap.add_argument("--no-gate", action="store_true",
+                    help="IDS only: detect and report, do not block (the 'gate' section of the policy is ignored)")
     ap.add_argument("--no-color", action="store_true")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     a = ap.parse_args(argv)
@@ -48,12 +50,24 @@ def main(argv=None) -> int:
         dash = DashboardAgent(a.dashboard).start()
         alert.forward.append(dash)                       # same (de-duplicated) findings as the terminal
         print(f"dashboard: http://127.0.0.1:{dash.port}")
-    coord = Coordinator(build_agents(policy, env=env, own_node=own), sinks)
+    coord = Coordinator(build_agents(policy, env=env, own_node=own, gate=not a.no_gate), sinks)
+    if dash is not None:
+        dash.coord = coord                                 # gate status + "unlock" button
     print(f"ros2-secmon {__version__}: source={a.source}"
           + (f" scenario={a.scenario}" if a.source == "sim" else "")
           + f", policy={a.policy or '(none)'}, agents={', '.join(x.name for x in coord.agents)}\n")
     source.run(coord, duration=a.duration, realtime=a.realtime or a.source == "ros2")
     print(f"\nsummary: {alert.summary()}")
+    g = coord.gate()
+    if g is not None:
+        print("\nGATE (IPS):")
+        for r in g.routes:
+            print(f"  {r.input} -> {r.output}: " + ", ".join(f"{k} {v}" for k, v in r.stats.items())
+                  + (f"   [LOCKED: {r.locked_by}]" if r.locked_by else ""))
+    if a.source == "sim":
+        print("\nWHAT THE ROBOT RECEIVED (" + ("IDS only, no gate" if g is None else "IDS + IPS gate") + "):")
+        for line in robot_report(source.received_by_robot(coord)):
+            print("  " + line)
     if dash is not None:
         print("dashboard still open - Ctrl+C to quit")
         try:
@@ -63,6 +77,30 @@ def main(argv=None) -> int:
             pass
     worst = max((["info", "low", "medium", "high", "critical"].index(f.severity) for f in coord.findings), default=0)
     return 2 if worst >= 3 else 0                       # exit code 2 = high/critical findings (useful in CI)
+
+
+def robot_report(received: dict) -> list[str]:
+    """Simple numbers about what reached the robot (sim only): fastest command and busiest second."""
+    out = []
+    for topic, msgs in sorted(received.items()):
+        if not msgs:
+            out.append(f"{topic}: nothing")
+            continue
+        vx = [abs(d.get("linear", {}).get("x", 0.0)) for _, d in msgs if isinstance(d.get("linear"), dict)]
+        grip = [d["position"][d["name"].index("gripper")] for _, d in msgs if "gripper" in d.get("name", [])]
+        ts = sorted(t for t, _ in msgs)
+        busiest, j = 0, 0
+        for i in range(len(ts)):
+            while ts[i] - ts[j] > 1.0:
+                j += 1
+            busiest = max(busiest, i - j + 1)
+        line = f"{topic}: {len(msgs)} messages, busiest second {busiest} msg/s"
+        if vx:
+            line += f", max speed {max(vx):.2f} m/s"
+        if grip:
+            line += f", max gripper {max(grip):.2f} rad"
+        out.append(line)
+    return out
 
 
 if __name__ == "__main__":

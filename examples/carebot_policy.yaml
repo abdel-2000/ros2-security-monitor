@@ -16,6 +16,7 @@ policy:
   # expected topics (others -> UNEXPECTED_TOPIC). Remove this list to skip the check.
   allowed_topics:
     - /cmd_vel
+    - /cmd_vel_safe
     - /joint_states
     - /tf
     - /tf_static
@@ -44,3 +45,29 @@ value:
 
 dds:
   period_s: 30
+
+# ---------------- IPS: the gate (prevention) / il cancello (prevenzione) ----------------
+# The robot driver listens to the *_safe topics; only the gate publishes there.
+# Il driver del robot ascolta i topic *_safe; solo il cancello ci pubblica.
+gate:
+  unlock: manual              # manual (a person unlocks) | auto
+  auto_unlock_after_s: 5
+  routes:
+    - input: /cmd_vel
+      output: /cmd_vel_safe
+      type: geometry_msgs/msg/Twist
+      max_hz: 50                              # extra messages are dropped
+      clamp: {linear.x: 0.5, linear.y: 0.5, angular.z: 1.0}     # cut to the limit
+      stop: {linear: {x: 0.0, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}   # sent while LOCKED
+      stop_hz: 10
+    - input: /carebot/joint_command
+      output: /carebot/joint_command_safe
+      type: sensor_msgs/msg/JointState
+      max_hz: 20
+      joints:                                 # outside the limits -> the command is DROPPED (not clamped)
+        shoulder_pan:  [-1.92, 1.92]
+        shoulder_lift: [-1.75, 1.75]
+        elbow_flex:    [-1.69, 1.69]
+        wrist_flex:    [-1.66, 1.66]
+        wrist_roll:    [-2.74, 2.84]
+        gripper:       [-0.17, 1.75]

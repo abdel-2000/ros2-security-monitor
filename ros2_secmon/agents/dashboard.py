@@ -20,15 +20,24 @@ class DashboardAgent:
         self.lock = threading.Lock()
         self.host, self.port = host, port
         self.server = None
+        self.coord = None                      # set by the CLI: gate status and "unlock"
 
     def on_finding(self, f) -> None:
         with self.lock:
             self.findings.append(f.to_dict())
             self.counts[f.severity] += 1
 
+    def gate_status(self) -> dict:
+        g = self.coord.gate() if self.coord is not None else None
+        if g is None:
+            return {"enabled": False}
+        return {"enabled": True, "unlock": g.unlock_mode,
+                "routes": [{"input": r.input, "output": r.output, "locked_by": r.locked_by, "stats": r.stats}
+                           for r in g.routes]}
+
     def data(self) -> dict:
         with self.lock:
-            return {"counts": dict(self.counts),
+            return {"counts": dict(self.counts), "gate": self.gate_status(),
                     "findings": sorted(self.findings, key=lambda f: f["t"], reverse=True)}
 
     def start(self) -> "DashboardAgent":
@@ -36,6 +45,19 @@ class DashboardAgent:
         page = resources.files("ros2_secmon").joinpath("dashboard.html").read_bytes()
 
         class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                if self.path == "/api/unlock" and agent.coord is not None:
+                    import time as _t
+                    agent.coord.command("unlock", _t.time())
+                    body = json.dumps(agent.gate_status(), default=str).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_error(404)
+
             def do_GET(self):
                 if self.path.startswith("/api/findings"):
                     body, ctype = json.dumps(agent.data(), default=str).encode(), "application/json"

@@ -41,6 +41,7 @@ class RosSource:
         self.node = None
         self._subs = {}
         self._pub = None
+        self._out = {}                      # gate output publishers: topic -> (publisher, message class)
 
     @property
     def own_name(self) -> str:
@@ -75,14 +76,41 @@ class RosSource:
                 continue
 
             def cb(msg, topic=topic):
-                coord.message(MessageEvent(time.time(), topic, _to_plain(message_to_ordereddict(msg))))
+                coord.message(MessageEvent(time.time(), topic, _to_plain(message_to_ordereddict(msg)), raw=msg))
             self._subs[topic] = self.node.create_subscription(cls, topic, cb, qos_profile_sensor_data)
+
+    def publish(self, topic: str, data: dict, t: float, raw=None, typ: str = "") -> None:
+        """Called by the gate. Forwards the original message when unchanged, else builds it from the dict."""
+        pub, cls = self._out[topic]
+        if raw is not None and isinstance(raw, cls):
+            pub.publish(raw)
+            return
+        from rosidl_runtime_py.set_message import set_message_fields
+        msg = cls()
+        set_message_fields(msg, data)
+        pub.publish(msg)
+
+    def _wire_gate(self, coord) -> None:
+        g = coord.gate()
+        if g is None:
+            return
+        from rclpy.qos import QoSProfile, ReliabilityPolicy
+        from rosidl_runtime_py.utilities import get_message
+        from std_msgs.msg import Empty
+        for out, typ in g.output_types().items():
+            cls = get_message(typ)
+            self._out[out] = (self.node.create_publisher(cls, out, QoSProfile(depth=10,
+                                                         reliability=ReliabilityPolicy.RELIABLE)), cls)
+        g.publish = self.publish
+        self.node.create_subscription(Empty, "/secmon/unlock", lambda _m: coord.command("unlock", time.time()), 10)
+        self.snapshot_s = min(self.snapshot_s, 0.25)       # with the gate: notice an intruder within ~0.25 s
 
     def run(self, coord, duration: float | None = None, realtime: bool = True) -> None:
         import rclpy
         from rclpy.node import Node
         rclpy.init()
         self.node = Node(self.node_name)
+        self._wire_gate(coord)
         if self.publish_alerts:
             from std_msgs.msg import String
             self._pub = self.node.create_publisher(String, "/secmon/alerts", 10)

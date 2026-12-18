@@ -25,6 +25,12 @@ class SimSource:
         self.pubs = {k: list(v) for k, v in self.sc.get("publishers", {}).items()}
         self.subs = {k: list(v) for k, v in self.sc.get("subscribers", {}).items()}
         self.types = dict(self.sc.get("types", {}))
+        self.delivered: dict[str, list] = {}           # what the ROBOT receives, per topic: [(t, data)]
+        self.own = "/ros2_secmon"
+
+    def publish(self, topic: str, data: dict, t: float, raw=None, typ: str = "") -> None:
+        """Called by the gate: the message goes to the robot (recorded, to measure what the robot received)."""
+        self.delivered.setdefault(topic, []).append((t, data))
 
     @property
     def env(self) -> dict:
@@ -46,6 +52,8 @@ class SimSource:
                 self.pubs[topic].append(node)
             if typ:
                 self.types[topic] = typ[0]
+        elif kind == "unlock":                       # an operator presses "unlock"
+            pass
         elif kind == "remove_pub":
             self.pubs[ev[2]] = [n for n in self.pubs.get(ev[2], []) if n != ev[3]]
         else:
@@ -60,8 +68,37 @@ class SimSource:
             subscribers={k: [Endpoint(n, "reliable") for n in v] for k, v in self.subs.items() if v},
         )
 
+    def _wire_gate(self, coord) -> None:
+        g = coord.gate()
+        if g is None:
+            return
+        g.publish = self.publish
+        self.nodes.add(self.own)
+        for out, typ in g.output_types().items():
+            self.pubs.setdefault(out, [])
+            if self.own not in self.pubs[out]:
+                self.pubs[out].append(self.own)
+            self.types.setdefault(out, typ)
+        # the robot driver listens to the SAFE topics instead of the raw ones
+        for r in g.routes:
+            for k in list(self.subs.get(r.input, [])):
+                if k in self.sc.get("drivers", []):
+                    self.subs[r.input].remove(k)
+                    self.subs.setdefault(r.output, []).append(k)
+
+    def received_by_robot(self, coord) -> dict:
+        """Messages the robot driver received on each topic it listens to."""
+        g = coord.gate()
+        drivers = set(self.sc.get("drivers", []))
+        if g is None:                               # IDS only: the driver reads the raw topics directly
+            topics = [t for t, subs in self.subs.items() if drivers & set(subs)]
+            return {t: self.raw.get(t, []) for t in topics}
+        return {r.output: self.delivered.get(r.output, []) for r in g.routes}
+
     def run(self, coord, duration: float | None = None, realtime: bool = False) -> None:
         duration = duration if duration is not None else float(self.sc.get("duration", 30.0))
+        self._wire_gate(coord)
+        self.raw: dict[str, list] = {}
         events = sorted(self.sc.get("events", []), key=lambda e: e[0])
         streams = self.sc.get("streams", [])
         acc = {id(s): 0.0 for s in streams}
@@ -71,6 +108,8 @@ class SimSource:
         while t <= duration + 1e-9:
             while k < len(events) and events[k][0] <= t + 1e-9:
                 self._apply(events[k])
+                if events[k][1] == "unlock":
+                    coord.command("unlock", t)
                 k += 1
             if t >= next_snap - 1e-9:
                 coord.snapshot(self.snapshot(t))
@@ -85,7 +124,9 @@ class SimSource:
                 acc[id(s)] -= n
                 for j in range(n):
                     tm = t - self.tick_s + (j + 1) * self.tick_s / max(n, 1)
-                    coord.message(MessageEvent(tm, s["topic"], s["value"](tm), s["publisher"]))
+                    data = s["value"](tm)
+                    self.raw.setdefault(s["topic"], []).append((tm, data))
+                    coord.message(MessageEvent(tm, s["topic"], data, s["publisher"]))
             coord.tick(t)
             t = round(t + self.tick_s, 6)
             if realtime:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .agents import DDSConfigAgent, GraphAgent, PolicyAgent, RateAgent, ValueAgent
+from .agents import DDSConfigAgent, GateAgent, GraphAgent, PolicyAgent, RateAgent, ValueAgent
 
 
 def load_policy(path: str | None) -> dict:
@@ -20,10 +20,16 @@ def load_policy(path: str | None) -> dict:
     return yaml.safe_load(text) or {}
 
 
-def build_agents(policy: dict, env: dict | None = None, own_node: str = "/ros2_secmon") -> list:
+def build_agents(policy: dict, env: dict | None = None, own_node: str = "/ros2_secmon", gate: bool = True) -> list:
+    """gate=False: IDS only (detect and report). gate=True and a 'gate' section in the policy: IDS + IPS."""
     pol = dict(policy.get("policy", {}))
     pol["ignore_nodes"] = list(pol.get("ignore_nodes", [])) + [own_node]
-    return [
+    extra = []
+    if gate and policy.get("gate", {}).get("routes"):
+        gcfg = dict(policy["gate"])
+        gcfg["_allowed"] = dict(pol.get("protected_topics", {}))        # the gate locks on the same allow-list
+        extra.append(GateAgent(gcfg, own_node=own_node))
+    return extra + [
         GraphAgent(),
         PolicyAgent(pol),
         RateAgent(policy.get("rate", {})),

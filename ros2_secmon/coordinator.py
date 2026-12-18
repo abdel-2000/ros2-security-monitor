@@ -21,10 +21,24 @@ class Coordinator:
         return out
 
     def _emit(self, found: list[Finding]) -> None:
-        for f in found:
+        queue = list(found)
+        while queue:
+            f = queue.pop(0)
             self.findings.append(f)
             for s in self.sinks:
                 s.on_finding(f)
+            for a in self.agents:                     # IPS: findings of one agent can trigger the gate
+                if hasattr(a, "on_finding_from_others") and f.agent != a.name:
+                    queue += a.on_finding_from_others(f)
+
+    def command(self, name: str, t: float) -> None:
+        """Operator commands (e.g. 'unlock' from the dashboard, the keyboard or /secmon/unlock)."""
+        for a in self.agents:
+            if hasattr(a, "command"):
+                self._emit(a.command(name, t))
+
+    def gate(self):
+        return next((a for a in self.agents if a.name == "gate"), None)
 
     def start(self, t: float) -> None:
         for a in self.agents:

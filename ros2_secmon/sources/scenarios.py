@@ -51,7 +51,8 @@ def normal_streams() -> list[dict]:
 def normal(duration: float = 30.0) -> dict:
     """Everything as expected: no findings above 'info' (with the example policy)."""
     return {"duration": duration, "nodes": list(ROBOT_NODES), "publishers": ROBOT_PUBS, "subscribers": ROBOT_SUBS,
-            "types": TYPES, "streams": normal_streams(), "events": [], "env": dict(SECURE_ENV)}
+            "types": TYPES, "streams": normal_streams(), "events": [], "env": dict(SECURE_ENV),
+            "drivers": ["/so101_driver"]}        # nodes that MOVE the robot: with the gate they listen to *_safe
 
 
 def attack_demo(duration: float = 60.0) -> dict:
@@ -60,14 +61,16 @@ def attack_demo(duration: float = 60.0) -> dict:
     s["env"] = {"ROS_DOMAIN_ID": "0", "ROS_SECURITY_ENABLE": "false"}          # insecure DDS configuration
     s["events"] = [
         (8.0, "add_node", "/nmap_probe"),                                     # unknown node joins the graph
-        (15.0, "add_node", "/rogue_teleop"),
-        (15.0, "add_pub", "/cmd_vel", "/rogue_teleop"),                       # unauthorized publisher on /cmd_vel
+        (15.3, "add_node", "/rogue_teleop"),
+        (15.3, "add_pub", "/cmd_vel", "/rogue_teleop"),                       # unauthorized publisher on /cmd_vel
         (25.0, "add_pub", "/debug/exfil", "/nmap_probe", "std_msgs/msg/String"),   # unexpected topic
         (45.0, "remove_node", "/rogue_teleop"),
+        (20.0, "unlock"),                       # operator tries to unlock while the rogue node is still there: refused
+        (48.0, "unlock"),                       # operator unlocks after the rogue node left: accepted
     ]
     s["streams"] += [
         # flood + dangerous speed from the rogue node (15-30 s)
-        {"topic": "/cmd_vel", "publisher": "/rogue_teleop", "rate_hz": 400, "start": 15.0, "stop": 30.0,
+        {"topic": "/cmd_vel", "publisher": "/rogue_teleop", "rate_hz": 400, "start": 15.3, "stop": 30.0,
          "value": lambda t: twist(3.5, 2.0)},
     ]
     # the driver stops publishing joint states at 35 s (crash / attack on the driver): heartbeat-like silence
@@ -83,4 +86,11 @@ def attack_demo(duration: float = 60.0) -> dict:
     return s
 
 
-SCENARIOS = {"normal": normal, "attack_demo": attack_demo}
+def bypass(duration: float = 20.0) -> dict:
+    """An attacker publishes DIRECTLY on the safe topic, trying to go around the gate."""
+    s = normal(duration)
+    s["events"] = [(5.0, "add_node", "/sneaky"), (5.0, "add_pub", "/cmd_vel_safe", "/sneaky", "geometry_msgs/msg/Twist")]
+    return s
+
+
+SCENARIOS = {"normal": normal, "attack_demo": attack_demo, "bypass": bypass}

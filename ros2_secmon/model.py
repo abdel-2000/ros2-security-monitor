@@ -36,6 +36,7 @@ class MessageEvent:
     topic: str
     data: dict
     publisher: str = ""            # if known (not available from rclpy for normal subscriptions)
+    raw: object = None             # the original ROS message (the gate forwards it unchanged when possible)
 
 
 @dataclass
