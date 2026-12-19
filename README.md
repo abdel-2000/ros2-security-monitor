@@ -123,6 +123,19 @@ ros2 topic echo /secmon/alerts             # findings as JSON
 
 Exit code: `2` if there were `high` or `critical` findings, otherwise `0`. This makes it usable in CI or in launch checks.
 
+### Live test on ROS 2 Humble (18 Dec 2026)
+
+Tested on a real ROS 2 Humble system (Ubuntu 22.04), not only in simulation:
+
+![live test](docs/live_ros2_humble_gate_locked.png)
+
+| Test | Command | Result |
+|---|---|---|
+| Attack | `ros2 topic pub -r 100 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 3.5}}"` (limit 0.5) | Gate **LOCKED in < 1 s**. 37,811 messages blocked, **0 forwarded**; only STOP (zero velocity) on `/cmd_vel_safe` |
+| Unlock while attacking | `ros2 topic pub --once /secmon/unlock std_msgs/msg/Empty` | `GATE_UNLOCK_REFUSED`: the intruder is still in the graph |
+| Unlock after the attack | same command, intruder stopped | Gate **OPEN** again, STOP no longer sent |
+| Authorized, too fast | `/teleop` sends 0.8 m/s | `/cmd_vel_safe` receives **0.5** (clamped), gate stays open |
+
 ### The policy file
 
 See [`examples/carebot_policy.yaml`](examples/carebot_policy.yaml). It has four sections:
@@ -135,7 +148,7 @@ See [`examples/carebot_policy.yaml`](examples/carebot_policy.yaml). It has four 
 
 ```bash
 pip install pyyaml pytest
-python -m pytest -q tests        # 37 tests, no ROS 2 needed
+python -m pytest -q tests        # 39 tests, no ROS 2 needed
 ```
 
 ### Limits (honest list)
@@ -198,6 +211,11 @@ source /opt/ros/humble/setup.bash          # oppure jazzy
 python -m ros2_secmon --source ros2 --policy examples/carebot_policy.yaml --dashboard --log allarmi.jsonl
 ```
 Oppure come pacchetto ROS 2, con `colcon build` (vedi la sezione inglese).
+
+### Prova dal vivo su ROS 2 Humble (18 dic 2026)
+- Attacco a 3,5 m/s (limite 0,5) da un nodo non autorizzato: cancello **chiuso in meno di 1 s**, 37.811 messaggi bloccati, **0 arrivati al robot**, solo STOP.
+- Sblocco durante l'attacco: **rifiutato**. Sblocco dopo l'attacco: cancello di nuovo **aperto**.
+- Nodo autorizzato `/teleop` a 0,8 m/s: al robot arriva **0,5** (tagliato), il cancello resta aperto.
 
 ### Limiti (detti chiaramente)
 - ROS 2 non dice **quale** nodo ha mandato un singolo messaggio. Il PolicyAgent trova i publisher non autorizzati **nel grafo**; i controlli su valori e frequenza valgono per tutto il topic.
