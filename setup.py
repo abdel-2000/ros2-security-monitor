@@ -5,7 +5,7 @@ package_name = "ros2_secmon"
 
 setup(
     name=package_name,
-    version="0.2.0",
+    version="0.2.1",
     packages=find_packages(exclude=["tests"]),
     package_data={package_name: ["dashboard.html"]},
     data_files=[

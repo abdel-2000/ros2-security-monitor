@@ -75,8 +75,18 @@ class DashboardAgent:
             def log_message(self, *a):
                 pass
 
-        self.server = ThreadingHTTPServer((self.host, self.port), H)
+        # if the port is busy (e.g. an earlier run is still open), try the next ones
+        first, last_err = self.port, None
+        for port in ([first] if first == 0 else range(first, first + 11)):
+            try:
+                self.server = ThreadingHTTPServer((self.host, port), H)
+                break
+            except OSError as e:
+                last_err = e
+        else:
+            raise OSError(f"dashboard: ports {first}-{first + 10} are all busy ({last_err})")
         self.port = self.server.server_address[1]
+        self.moved_from = first if first and self.port != first else None
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         return self
 

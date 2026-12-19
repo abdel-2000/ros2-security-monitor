@@ -49,6 +49,8 @@ def main(argv=None) -> int:
     if a.dashboard is not None:
         dash = DashboardAgent(a.dashboard).start()
         alert.forward.append(dash)                       # same (de-duplicated) findings as the terminal
+        if getattr(dash, "moved_from", None):
+            print(f"dashboard: port {dash.moved_from} busy (another run still open?), using {dash.port}")
         print(f"dashboard: http://127.0.0.1:{dash.port}")
     coord = Coordinator(build_agents(policy, env=env, own_node=own, gate=not a.no_gate), sinks)
     if dash is not None:

@@ -13,9 +13,10 @@ from __future__ import annotations
 from fnmatch import fnmatch
 
 from .base import Agent
+from ..model import node_label
 
 DEFAULT_IGNORE = ["/ros2_secmon", "/_ros2cli_*", "/launch_ros_*", "/rviz*", "/transform_listener_impl_*"]
-SYSTEM_TOPICS = ["/rosout", "/parameter_events", "/secmon/alerts", "*/_action/*", "/clock"]
+SYSTEM_TOPICS = ["/rosout", "/parameter_events", "/secmon/*", "*/_action/*", "/clock"]
 
 
 def _any(name: str, patterns) -> bool:
@@ -52,10 +53,10 @@ class PolicyAgent(Agent):
         for topic, allowed in self.protected.items():
             for ep in snap.publishers.get(topic, []):
                 if not _any(ep.node, allowed):
-                    k = f"{topic} <- {ep.node}"
+                    k = f"{topic} <- {node_label(ep.node)}"
                     cur[("UNAUTHORIZED_PUBLISHER", k)] = (
                         "critical", "UNAUTHORIZED_PUBLISHER",
-                        f"{ep.node} publishes on protected topic {topic} (allowed: {', '.join(allowed)})",
+                        f"{node_label(ep.node)} publishes on protected topic {topic} (allowed: {', '.join(allowed)})",
                         {"topic": topic, "node": ep.node})
         if self.allowed_topics is not None:
             for topic in sorted(snap.topics):

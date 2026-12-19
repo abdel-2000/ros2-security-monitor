@@ -224,3 +224,23 @@ def test_ros2_source_clear_message_without_rclpy():
     from ros2_secmon.sources.ros2 import RosSource
     with pytest.raises(RuntimeError, match="source your ROS 2 setup"):
         RosSource()
+
+
+def test_dashboard_moves_to_free_port_when_busy():
+    import socket
+    from ros2_secmon.agents.dashboard import DashboardAgent
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)
+    busy = s.getsockname()[1]
+    d = DashboardAgent(port=busy).start()
+    try:
+        assert d.port != busy and d.moved_from == busy
+    finally:
+        d.shutdown(); s.close()
+
+
+def test_secmon_topics_not_unexpected_and_unknown_name_readable():
+    from ros2_secmon.model import node_label, UNKNOWN_NODE_NAME
+    from ros2_secmon.agents.policy import SYSTEM_TOPICS
+    assert "/secmon/*" in SYSTEM_TOPICS
+    assert "not yet discovered" in node_label(UNKNOWN_NODE_NAME)
+    assert node_label("/teleop") == "/teleop"

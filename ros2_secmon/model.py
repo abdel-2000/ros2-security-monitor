@@ -52,3 +52,13 @@ class Finding:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+UNKNOWN_NODE_NAME = "_NODE_NAMESPACE_UNKNOWN_/_NODE_NAME_UNKNOWN_"
+
+
+def node_label(name: str) -> str:
+    """DDS shows a placeholder name until discovery has resolved the node; make it readable."""
+    if "_NODE_NAME_UNKNOWN_" in name:
+        return "<unknown node: name not yet discovered>"
+    return name

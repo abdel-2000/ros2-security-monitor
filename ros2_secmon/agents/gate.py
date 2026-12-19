@@ -21,6 +21,7 @@ import copy
 import math
 
 from .base import Agent
+from ..model import node_label
 
 LOCK_CODES = {"UNAUTHORIZED_PUBLISHER", "GATE_BYPASS"}
 
@@ -122,10 +123,10 @@ class GateAgent(Agent):
             from fnmatch import fnmatch
             for ep in snap.publishers.get(r.input, []):
                 if not any(fnmatch(ep.node, p) for p in allowed):
-                    return f"unauthorized publisher {ep.node} on {r.input}"
+                    return f"unauthorized publisher {node_label(ep.node)} on {r.input}"
         for ep in snap.publishers.get(r.output, []):
             if ep.node != self.own:
-                return f"{ep.node} publishes directly on the safe topic {r.output} (bypassing the gate)"
+                return f"{node_label(ep.node)} publishes directly on the safe topic {r.output} (bypassing the gate)"
         return ""
 
     def on_snapshot(self, snap):
